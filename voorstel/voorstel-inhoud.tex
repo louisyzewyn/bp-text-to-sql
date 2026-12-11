@@ -1,0 +1,319 @@
+% !TeX root = YzewynLouis-BPvoorstel.tex
+%==============================================================================
+% Skelet bachelorproefvoorstel: text-to-SQL met taalmodellen
+% Alle lopende tekst schrijf je ZELF (richtlijnen BP 26-27, §1.4 en §7.2).
+% De commentaarregels zijn geheugensteuntjes; ze verschijnen niet in de pdf.
+%==============================================================================
+
+%---------- Inleiding ---------------------------------------------------------
+\section{Inleiding}
+
+Text-to-SQL is de taak waarbij een vraag in gewone taal automatisch wordt
+omgezet naar een SQL-query die op een relationele database kan worden
+uitgevoerd \autocite{Liu2025Survey}. Sinds de opkomst van grote taalmodellen
+(\textit{large language models}, LLM's) is de kwaliteit van zulke systemen
+sterk gestegen. Daardoor wordt het realistisch dat medewerkers zonder
+SQL-kennis zelf informatie uit een database opvragen, zonder tussenkomst van
+een ontwikkelaar of data-analist.
+
+\begin{probleemstelling}
+  St.~Paul is een producent van smeltkaas voor de B2B-markt en bouwt
+  momenteel een nieuwe fabriek in Sint-Jansteen. Voor die fabriek wordt nieuwe
+  software ingevoerd voor machinesturing, receptbeheer en magazijnbeheer.
+  De kwaliteitsdata die daarbij ontstaat, is verspreid over drie bronnen: de
+  ingangscontrole van grondstoffen, de productieplanning en de eindcontrole
+  van het afgewerkte product.
+
+  Medewerkers van de kwaliteitsafdeling stellen regelmatig vragen die deze
+  bronnen combineren, bijvoorbeeld: \textit{``Welke grondstofpallet werd in
+  welke productiebatch verwerkt, en is er een verband tussen de resultaten van
+  de ingangscontrole en de afwijkingen bij de eindcontrole?''} Om zo'n vraag te
+  beantwoorden zijn zowel SQL-kennis als inzicht in het databaseschema nodig.
+  Kwaliteitsmedewerkers hebben die kennis niet en zijn daardoor afhankelijk
+  van collega's met technische kennis van de onderliggende systemen. Het gevolg is dat kwaliteitsvragen
+  traag of helemaal niet beantwoord worden, terwijl snelle traceerbaarheid in
+  de voedingsindustrie net cruciaal is.
+\end{probleemstelling}
+
+Een text-to-SQL-systeem op basis van een taalmodel lijkt hier een voor de hand
+liggende oplossing, maar het is onzeker hoe goed zo'n systeem presteert op een
+echte bedrijfsdatabase. Taalmodellen behalen hoge scores op publieke
+benchmarks, maar die scores dalen sterk zodra de databases realistischer
+worden. Op Spider~2.0, een benchmark met databases uit een bedrijfscontext,
+loste een agent op basis van o1-preview slechts 21,3\,\% van de taken op,
+tegenover 91,2\,\% op Spider~1.0 en 73,0\,\% op BIRD \autocite{Lei2025Spider2}.
+Teams die text-to-SQL in productie brengen botsen bovendien op complexe
+schema's, dubbelzinnige vragen en de vraag hoe je de correctheid van een
+gegenereerde query betrouwbaar kan evalueren \autocite{Floratou2024}. Ten slotte
+blijken ook de benchmarks zelf annotatiefouten te bevatten
+\autocite{Jin2026Annotation}. Een benchmarkscore zegt dus weinig over de
+prestaties op de database van St.~Paul. Een eigen testset die vertrekt van de
+echte vragen uit de casus is nodig om een onderbouwde keuze te maken.
+
+\begin{hoofdvraag}
+  Welke configuratie van een text-to-SQL-aanpak op basis van een taalmodel
+  behaalt de hoogste \textit{execution accuracy} op de kwaliteitsvragen van
+  medewerkers van St.~Paul over hun kwaliteitsdata, binnen de voorwaarde dat 
+  de data het bedrijf niet mag verlaten.
+\end{hoofdvraag}
+
+\begin{deelvragenprobleem}
+  \begin{enumerate}
+    \item Welke soorten vragen stellen kwaliteitsmedewerkers van St.~Paul over
+          de kwaliteitsdata, en hoe vaak komen ze voor?
+    \item In welke systemen en tabellen zit de kwaliteitsdata van
+          ingangscontrole, productieplanning en eindcontrole, en hoe hangen
+          ze samen?
+    \item Aan welke eisen moet een text-to-SQL-oplossing bij St.~Paul voldoen
+          op het vlak van correctheid, privacy van de data en kost?
+  \end{enumerate}
+\end{deelvragenprobleem}
+
+\begin{deelvragenoplossing}
+  \begin{enumerate}
+    \item Welke technieken bestaan er om met taalmodellen SQL-queries te
+          genereren, zoals promptstrategieën, opsplitsing in deeltaken met
+          zelfcorrectie en schema-linking?
+    \item Hoe kan worden gemeten of een gegenereerde query correct is, en welke
+          metriek is geschikt voor deze casus?
+    \item Welke aanpak scoort het best op een testset die is opgesteld uit de
+          casus, en voor welke vraagtypes schiet elke aanpak tekort?
+  \end{enumerate}
+\end{deelvragenoplossing}
+
+Het doel van dit onderzoek is drieledig. Ten eerste wordt een proof of concept
+(PoC) gebouwd dat vragen in gewone taal omzet naar SQL-queries op de
+kwaliteitsdata van St.~Paul. Ten tweede worden verschillende aanpakken
+vergeleken in een evaluatierapport op basis van een gevalideerde testset van
+75 vraag-SQL-paren. Ten derde volgt een onderbouwde aanbeveling
+voor St.~Paul. Het onderzoek is geslaagd als de beste configuratie een
+execution accuracy van minstens  60\,\% haalt op de
+testset en daarbij significant beter scoort dan een basisprompt zonder extra
+technieken.
+
+%---------- Literatuurstudie --------------------------------------------------
+\section{Literatuurstudie}
+
+\subsection{Probleemdomein}
+
+Het moderne onderzoek naar text-to-SQL steunt grotendeels op Spider, een
+dataset uit 2018 met ruim 10.000 vragen over 200 databases uit 138
+verschillende domeinen \autocite{Yu2018Spider}. Omdat de vragen in Spider
+over databases gaan die het model tijdens de training niet heeft gezien,
+werd Spider de standaard om te meten hoe goed een systeem generaliseert naar
+nieuwe databases. De databases in Spider zijn wel klein en proper, en dat
+beperkt hoe realistisch de dataset is.
+
+BIRD werd opgesteld om die kloof met de praktijk te verkleinen. De benchmark
+bevat grotere databases met vuile en onvolledige data, en vragen die
+externe domeinkennis vereisen. Bij de publicatie haalde GPT-4 een
+execution accuracy van 54,89\,\%, ver onder de 92,96\,\% van menselijke
+experts \autocite{Li2023BIRD}. Spider~2.0 gaat nog een stap verder met
+databases uit een echte bedrijfscontext, met honderden kolommen en
+verschillende SQL-dialecten. Daar valt de score van de sterkste systemen
+terug tot ongeveer een vijfde van de taken \autocite{Lei2025Spider2}.
+
+\textcite{Floratou2024} beschrijven de ervaring van teams die text-to-SQL in
+productie brengen. De belangrijkste struikelblokken zijn complexe schema's
+met onduidelijke kolomnamen, dubbelzinnige vragen van gebruikers, en het
+ontbreken van een betrouwbare manier om de kwaliteit van gegenereerde
+queries te beoordelen. Daarnaast tonen \textcite{Jin2026Annotation} aan dat ook de benchmarks zelf
+onbetrouwbaar zijn: in BIRD Mini-Dev en Spider~2.0-Snow bevat respectievelijk
+52,8\,\% en 62,8\,\% van de vragen een annotatiefout. Na correctie van die
+fouten verschuiven agents tot negen plaatsen in de ranglijst. Gerapporteerde
+scores zijn dus minder betrouwbaar dan ze lijken.
+
+Uit deze bronnen volgt dat een score op een publieke benchmark slecht
+voorspelt hoe een aanpak presteert op een specifieke bedrijfsdatabase zoals
+die van St.~Paul, met eigen jargon, eigen tabelstructuren en vragen die over
+meerdere systemen heen gaan. Een evaluatie op een testset uit de casus zelf
+is daarom nodig.
+
+\subsection{Oplossingsdomein}
+
+Een eerste groep technieken richt zich op \textit{prompt engineering}.
+\textcite{Gao2024DAILSQL} onderzochten systematisch hoe de vraag en het
+databaseschema best in de prompt worden weergegeven, en hoe voorbeelden
+(\textit{few-shot examples}) worden geselecteerd en geordend. Ze tonen aan
+dat die keuzes een grote invloed hebben op de nauwkeurigheid, ook zonder het
+model zelf aan te passen.
+
+Een tweede groep splitst het probleem op in deeltaken. DIN-SQL deelt de
+generatie op in schema-linking, het classificeren van de moeilijkheid van de
+vraag, het genereren van de query en een stap waarin het model zijn eigen
+query controleert en verbetert \autocite{Pourreza2023DINSQL}. Die
+zelfcorrectie vangt een deel van de fouten op die bij één enkele
+modelaanroep ontstaan.
+
+Een derde techniek is schema-linking bij grote databases. Wanneer het
+volledige schema te groot is om aan het model te geven, selecteert CHESS
+eerst de relevante tabellen, kolommen en waarden, en geeft enkel die door
+aan de stap die de query genereert \autocite{Talaei2024CHESS}. Voor St.~Paul
+is dit relevant omdat de kwaliteitsdata over drie systemen verspreid zit.
+
+Ten slotte geven \textcite{Liu2025Survey} een overzicht van deze technieken en
+van de gangbare evaluatiemetrieken. \textit{Exact match} vergelijkt de tekst
+van de gegenereerde query met een referentiequery, maar keurt correcte
+queries met een andere formulering af. \textit{Execution accuracy} voert
+beide queries uit en vergelijkt de resultaten. Die metriek sluit het best aan
+bij wat een kwaliteitsmedewerker nodig heeft, namelijk het juiste antwoord,
+en wordt daarom in dit onderzoek gebruikt.
+
+%---------- Methodologie ------------------------------------------------------
+%---------- Methodologie ------------------------------------------------------
+%---------- Methodologie ------------------------------------------------------
+\section{Methodologie}%
+\label{sec:methodologie}
+
+Het onderzoek loopt van half februari tot begin juni 2027, ongeveer zestien
+weken. De vijf fasen in Tabel~\ref{tab:planning} beslaan veertien weken; de
+resterende twee weken dienen als buffer en voor het afwerken van de
+bachelorproef. De tabel geeft per fase de deelvraag die ze beantwoordt, de
+werkwijze, het resultaat en de duur.
+
+\begin{table*}[t]
+  \centering
+  \small
+  \begin{tabular}{p{3cm}p{2.5cm}p{5cm}p{4cm}p{1.2cm}}
+    \toprule
+    \textbf{Fase} & \textbf{Deelvraag} & \textbf{Werkwijze en tools} & \textbf{Deliverable} & \textbf{Weken} \\
+    \midrule
+    1. Casusanalyse
+      & Probleemdomein 1, 2 en 3
+      & Gesprekken met co-promotor en kwaliteitsmedewerkers; schema van de
+        drie bronnen in kaart brengen (ERD)
+      & Casusbeschrijving, ERD, lijst met vraagtypes en eisen
+      & 2 \\
+    2. Selectie van aanpakken
+      & Oplossingsdomein 1
+      & Literatuurstudie verdiepen; configuraties en modellen kiezen die
+        haalbaar zijn binnen de eisen uit fase~1
+      & Lijst met te testen configuraties en modellen
+      & 1 \\
+    3. Opstellen testset
+      & Oplossingsdomein 2
+      & Vraag-SQL-paren opstellen per vraagtype; laten valideren door een
+        medewerker kwaliteit; evaluatiescript schrijven in Python
+      & Gevalideerde testset van 75 vragen, evaluatiescript
+      & 3 \\
+    4. PoC en experiment
+      & Oplossingsdomein 3
+      & PoC in Python met Ollama en PostgreSQL (Docker); elke configuratie
+        drie keer uitvoeren op een geanonimiseerde kopie; execution accuracy
+        meten
+      & Werkende PoC, meetresultaten per configuratie, model en vraagtype
+      & 5 \\
+    5. Evaluatie en aanbeveling
+      & Hoofdvraag
+      & Resultaten vergelijken per configuratie en per vraagtype; foutanalyse;
+        toetsen aan de eisen uit fase~1
+      & Evaluatierapport en aanbeveling voor St.~Paul
+      & 3 \\
+    \bottomrule
+  \end{tabular}
+  \caption{\label{tab:planning}Fasen van het onderzoek.}
+\end{table*}
+
+\paragraph{Fase 1: casusanalyse.}
+In gesprekken met de co-promotor en met medewerkers van de kwaliteitsafdeling
+worden de vragen verzameld die zij vandaag stellen of zouden willen stellen.
+Die vragen worden ingedeeld in types, bijvoorbeeld opzoekvragen binnen één
+bron, traceervragen over meerdere bronnen en aggregaties over een periode.
+Tegelijk wordt het schema van ingangscontrole, productieplanning en
+eindcontrole in kaart gebracht, met de sleutels die de bronnen verbinden.
+Ten slotte worden de eisen voor correctheid, privacy en kost vastgelegd.
+Zo worden de drie deelvragen van het probleemdomein beantwoord.
+
+\paragraph{Fase 2: selectie van aanpakken.}
+Op basis van de literatuurstudie en de eisen uit fase~1 worden de
+configuraties gekozen die worden getest. Voorlopig zijn dat vier
+configuraties: (1) een basisprompt met het volledige schema, als
+referentiepunt; (2) een prompt met geselecteerde voorbeelden, naar
+DAIL-SQL \autocite{Gao2024DAILSQL}; (3) opsplitsing in deeltaken met
+zelfcorrectie, naar DIN-SQL \autocite{Pourreza2023DINSQL}; en (4) een
+configuratie met voorafgaande schema-linking, naar CHESS
+\autocite{Talaei2024CHESS}. Elke configuratie wordt getest met twee lokale
+open taalmodellen van verschillende grootte, uitgevoerd via Ollama, zodat de
+data het bedrijf niet verlaat. Als referentiepunt wordt daarnaast één
+commercieel model via een API getest, uitsluitend op de geanonimiseerde kopie
+van de database. De concrete modelversies worden in deze fase gekozen op
+basis van de beschikbare hardware.
+
+\paragraph{Fase 3: opstellen testset.}
+Omdat publieke benchmarks weinig zeggen over de database van St.~Paul en zelf
+fouten bevatten \autocite{Jin2026Annotation}, wordt een eigen testset van 75
+vragen opgesteld, verdeeld over de vraagtypes uit fase~1. Voor elke vraag
+wordt een correcte referentiequery geschreven. Een medewerker van de
+kwaliteitsafdeling controleert of het resultaat van die query de vraag echt
+beantwoordt. In deze fase wordt ook vastgelegd hoe execution accuracy wordt
+berekend: een gegenereerde query is correct als ze dezelfde resultaatset
+oplevert als de referentiequery \autocite{Liu2025Survey}. Een Python-script
+voert die vergelijking automatisch uit.
+
+\paragraph{Fase 4: PoC en experiment.}
+De PoC wordt gebouwd in Python en werkt op een geanonimiseerde kopie van de
+kwaliteitsdata in PostgreSQL, lokaal uitgevoerd in een Docker-container. Zo
+verlaat de data het bedrijf niet en worden de productiesystemen niet belast.
+De drie bronnen worden als afzonderlijke schema's gemodelleerd, zodat de
+structuur van de praktijk behouden blijft. Leveranciersnamen en
+receptgegevens worden daarbij vervangen door codes. Elke configuratie
+beantwoordt alle vragen uit de testset. Per vraag worden de gegenereerde
+query, het resultaat, de uitvoeringstijd en de kost bijgehouden. Omdat
+taalmodellen niet volledig deterministisch zijn, wordt elke configuratie
+drie keer uitgevoerd met temperatuur~0. Per configuratie worden het
+gemiddelde en de spreiding van de execution accuracy gerapporteerd.
+
+\paragraph{Fase 5: evaluatie en aanbeveling.}
+De resultaten worden vergeleken per configuratie, per model en per vraagtype.
+Een foutanalyse op de mislukte vragen toont waar elke aanpak tekortschiet,
+bijvoorbeeld bij bedrijfsjargon of bij vragen die meerdere bronnen
+combineren. Tot slot worden de configuraties getoetst aan de eisen uit
+fase~1. Dat resulteert in een onderbouwde aanbeveling voor St.~Paul en een
+antwoord op de hoofdonderzoeksvraag.
+
+%---------- Verwachte resultaten ----------------------------------------------
+%---------- Verwachte resultaten ----------------------------------------------
+\section{Verwacht resultaat, conclusie}%
+\label{sec:verwachte_resultaten}
+
+\subsection{Verwacht resultaat}
+
+Op basis van de literatuur wordt verwacht dat de basisprompt met het volledige
+schema de laagste execution accuracy haalt. Het toevoegen van geselecteerde
+voorbeelden zou de score merkbaar moeten verhogen, omdat de manier waarop
+vraag, schema en voorbeelden in de prompt worden weergegeven een grote
+invloed heeft op het resultaat \autocite{Gao2024DAILSQL}. Van schema-linking
+wordt vooral winst verwacht bij vragen die meerdere bronnen combineren, omdat
+het model dan minder irrelevante tabellen en kolommen te verwerken krijgt
+\autocite{Talaei2024CHESS}. Opsplitsing in deeltaken met zelfcorrectie zou
+het meest moeten helpen bij complexe vragen met geneste queries of
+aggregaties \autocite{Pourreza2023DINSQL}.
+
+Daarnaast wordt verwacht dat de lokale open modellen lager scoren dan het
+commerciële referentiemodel, maar dat dat verschil kleiner wordt naarmate de
+configuratie geavanceerder is. Per vraagtype wordt verwacht dat eenvoudige
+opzoekvragen binnen één bron door alle configuraties grotendeels correct
+worden beantwoord. De meeste fouten worden verwacht bij vragen met
+bedrijfsjargon, zoals interne benamingen voor grondstoffen of
+kwaliteitsparameters, en bij traceervragen die ingangscontrole,
+productieplanning en eindcontrole combineren. Dat zijn net de struikelblokken
+die ook in de praktijk worden gerapporteerd \autocite{Floratou2024}.
+
+\subsection{Verwachte conclusie}
+
+Als deze verwachtingen worden bevestigd, besluit het onderzoek dat een lokaal
+taalmodel met de juiste configuratie een groot deel van de kwaliteitsvragen
+van St.~Paul correct kan beantwoorden, zonder dat de data het bedrijf
+verlaat. Tegelijk zal blijken dat de keuze van de configuratie belangrijker
+is dan het taalmodel alleen, en dat een benchmarkscore geen goede voorspeller
+is voor de prestaties in een concrete casus.
+
+Voor St.~Paul levert het onderzoek drie dingen op. Kwaliteitsmedewerkers
+krijgen zicht op een manier om zelf vragen aan de kwaliteitsdata te stellen,
+zonder SQL-kennis en zonder te wachten op collega's met technische kennis
+van de systemen. Het bedrijf krijgt een onderbouwde aanbeveling over welke
+aanpak het best past binnen de eigen eisen. En de foutanalyse per vraagtype
+toont voor welke vragen het systeem betrouwbaar genoeg is en voor welke een
+menselijke controle nodig blijft. De testset en het evaluatiescript kunnen
+bovendien herbruikt worden om later nieuwe modellen of aanpakken op dezelfde
+manier te beoordelen.
