@@ -11,6 +11,13 @@
 % Invoegen bibliografiebestand
 \addbibresource{voorstel.bib}
 
+% Minder regels die in de marge steken
+\setlength{\emergencystretch}{2em}
+% Lange URL's in de referentielijst netter afbreken
+\setcounter{biburlnumpenalty}{100}
+\setcounter{biburlucpenalty}{100}
+\setcounter{biburllcpenalty}{100}
+
 % Informatie over de opleiding, het vak en soort opdracht
 \studyprogramme{Professionele bachelor toegepaste informatica}
 \course{Bachelorproef}
@@ -82,8 +89,7 @@
 
 \tableofcontents
 
-% TODO: link naar je GitHub-repo (verplicht onderdeel van het voorstel)
-\noindent\textbf{GitHub-repository:} \todo{\url{https://github.com/...}}
+\noindent\textbf{GitHub-repository:} \url{https://github.com/louisyzewyn/bp-text-to-sql}
 
 % De hoofdtekst van het voorstel zit in een apart bestand, zodat het makkelijk
 % kan opgenomen worden in de bijlagen van de bachelorproef zelf.
